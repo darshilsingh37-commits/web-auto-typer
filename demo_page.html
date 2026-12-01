@@ -1,0 +1,92 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Auto-Typer Test Page</title>
+  <style>
+    body {
+      font-family: system-ui, -apple-system, sans-serif;
+      max-width: 640px;
+      margin: 40px auto;
+      padding: 0 20px;
+      background: #0f172a;
+      color: #e2e8f0;
+    }
+    h1 { font-size: 1.4rem; margin-bottom: 8px; }
+    p { color: #94a3b8; font-size: 0.9rem; }
+    form {
+      display: flex;
+      gap: 8px;
+      margin: 20px 0;
+    }
+    input[type="text"] {
+      flex: 1;
+      padding: 10px 12px;
+      border-radius: 8px;
+      border: 1px solid #334155;
+      background: #1e293b;
+      color: #f8fafc;
+      font-size: 1rem;
+    }
+    button {
+      padding: 10px 18px;
+      border-radius: 8px;
+      border: none;
+      background: #3b82f6;
+      color: white;
+      font-weight: 600;
+      cursor: pointer;
+    }
+    ul {
+      list-style: none;
+      padding: 0;
+      margin-top: 16px;
+    }
+    li {
+      background: #1e293b;
+      border: 1px solid #334155;
+      padding: 8px 12px;
+      border-radius: 6px;
+      margin-bottom: 8px;
+      display: flex;
+      justify-content: space-between;
+      font-size: 0.9rem;
+    }
+    .time { color: #94a3b8; font-size: 0.8rem; }
+  </style>
+</head>
+<body>
+  <h1>Web Auto-Typer — Local Test Page</h1>
+  <p>Input selector: <code>#message-input</code> &nbsp;|&nbsp; Button selector: <code>#send-btn</code></p>
+
+  <form id="demo-form">
+    <input id="message-input" type="text" placeholder="Bot will type here..." autocomplete="off" />
+    <button id="send-btn" type="submit">Send</button>
+  </form>
+
+  <div>Submitted count: <strong id="count">0</strong></div>
+  <ul id="log"></ul>
+
+  <script>
+    const form = document.getElementById("demo-form");
+    const input = document.getElementById("message-input");
+    const log = document.getElementById("log");
+    const countEl = document.getElementById("count");
+    let count = 0;
+
+    form.addEventListener("submit", (e) => {
+      e.preventDefault();
+      const val = input.value.trim();
+      if (!val) return;
+      count += 1;
+      countEl.textContent = count;
+
+      const li = document.createElement("li");
+      li.innerHTML = `<span>#${count}: ${val.replace(/</g, "&lt;")}</span><span class="time">${new Date().toLocaleTimeString()}</span>`;
+      log.prepend(li);
+      input.value = "";
+    });
+  </script>
+</body>
+</html>
