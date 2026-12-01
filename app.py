@@ -7,7 +7,7 @@ import tkinter as tk
 from pathlib import Path
 from tkinter import filedialog, messagebox, scrolledtext, ttk
 
-from bot_engine import AutoTyperBot, BotConfig
+from bot_engine import AutoTyperBot, BotConfig, DISCORD_SELECTOR
 
 APP_DIR = Path(__file__).resolve().parent
 CONFIG_FILE = APP_DIR / "config.json"
@@ -26,8 +26,8 @@ class AutoTyperApp:
     def __init__(self, root: tk.Tk) -> None:
         self.root = root
         self.root.title("Web Auto-Typer Bot (Background)")
-        self.root.geometry("760x720")
-        self.root.minsize(660, 620)
+        self.root.geometry("780x760")
+        self.root.minsize(680, 650)
 
         self.bot: AutoTyperBot | None = None
 
@@ -47,6 +47,8 @@ class AutoTyperApp:
         self.order_var = tk.StringVar(value="sequential")
         self.headless_var = tk.BooleanVar(value=True)
         self.persistent_var = tk.BooleanVar(value=True)
+        self.self_identify_var = tk.BooleanVar(value=True)
+        self.discord_mode_var = tk.BooleanVar(value=False)
         self.status_var = tk.StringVar(value="Idle  |  Sent: 0")
 
     def _build_ui(self) -> None:
@@ -81,6 +83,7 @@ class AutoTyperApp:
             textvariable=self.input_selector_var,
             values=[
                 "#message-input",
+                DISCORD_SELECTOR,
                 'div[role="textbox"]',
                 "textarea",
                 'input[type="text"]',
@@ -107,6 +110,20 @@ class AutoTyperApp:
 
         self.submit_selector_entry = ttk.Entry(submit_row, textvariable=self.submit_selector_var)
         self.submit_selector_entry.grid(row=0, column=3, sticky="ew")
+
+        smart_row = ttk.Frame(target_frame)
+        smart_row.grid(row=3, column=0, columnspan=3, sticky="w", pady=(6, 0))
+        ttk.Checkbutton(
+            smart_row,
+            text="Self-Identification (Auto-detect text box on page)",
+            variable=self.self_identify_var,
+        ).pack(side=tk.LEFT, padx=(0, 18))
+        ttk.Checkbutton(
+            smart_row,
+            text="Discord Mode (Slate editor + Enter submit)",
+            variable=self.discord_mode_var,
+            command=self._on_discord_toggle,
+        ).pack(side=tk.LEFT)
 
         # --- 2. Timing & Background Mode ---
         timing_frame = ttk.LabelFrame(container, text="Delay & Background Settings", padding=10)
@@ -191,11 +208,18 @@ class AutoTyperApp:
         )
         self.log_box.grid(row=0, column=0, sticky="nsew")
 
+    def _on_discord_toggle(self) -> None:
+        if self.discord_mode_var.get():
+            self.input_selector_var.set(DISCORD_SELECTOR)
+            self.submit_mode_var.set("enter")
+            self._toggle_submit_selector()
+
     def _toggle_submit_selector(self) -> None:
         state = tk.NORMAL if self.submit_mode_var.get() == "click" else tk.DISABLED
         self.submit_selector_entry.configure(state=state)
 
     def _use_demo_page(self) -> None:
+        self.discord_mode_var.set(False)
         self.url_var.set(DEMO_PAGE.as_uri())
         self.input_selector_var.set("#message-input")
         self.submit_mode_var.set("enter")
@@ -241,7 +265,7 @@ class AutoTyperApp:
         if not url:
             messagebox.showerror("Missing URL", "Please enter a Target URL.")
             return
-        if not selector:
+        if not selector and not self.self_identify_var.get() and not self.discord_mode_var.get():
             messagebox.showerror("Missing Selector", "Please enter an Input CSS Selector.")
             return
         if not texts:
@@ -260,7 +284,7 @@ class AutoTyperApp:
 
         config = BotConfig(
             url=url,
-            input_selector=selector,
+            input_selector=selector or "input[type='text']",
             texts=texts,
             delay_seconds=delay,
             submit_mode=self.submit_mode_var.get(),
@@ -269,6 +293,8 @@ class AutoTyperApp:
             headless=self.headless_var.get(),
             persistent_profile=self.persistent_var.get(),
             profile_dir=str(APP_DIR / "browser_profile"),
+            self_identify=self.self_identify_var.get(),
+            discord_mode=self.discord_mode_var.get(),
         )
 
         self.start_btn.configure(state=tk.DISABLED)
@@ -297,6 +323,8 @@ class AutoTyperApp:
             "order": self.order_var.get(),
             "headless": self.headless_var.get(),
             "persistent": self.persistent_var.get(),
+            "self_identify": self.self_identify_var.get(),
+            "discord_mode": self.discord_mode_var.get(),
             "texts": self.texts_box.get("1.0", tk.END).rstrip("\n"),
         }
         CONFIG_FILE.write_text(json.dumps(data, indent=2), encoding="utf-8")
@@ -315,6 +343,8 @@ class AutoTyperApp:
             self.order_var.set(data.get("order", "sequential"))
             self.headless_var.set(bool(data.get("headless", True)))
             self.persistent_var.set(bool(data.get("persistent", True)))
+            self.self_identify_var.set(bool(data.get("self_identify", True)))
+            self.discord_mode_var.set(bool(data.get("discord_mode", False)))
             self.texts_box.insert("1.0", data.get("texts", DEFAULT_TEXTS))
         except Exception:
             self.texts_box.insert("1.0", DEFAULT_TEXTS)

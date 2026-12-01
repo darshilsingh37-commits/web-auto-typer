@@ -3,13 +3,77 @@
 from __future__ import annotations
 
 import random
+import re
 import threading
 import time
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Callable
 
-from playwright.sync_api import BrowserContext, Page, TimeoutError as PlaywrightTimeoutError, sync_playwright
+from playwright.sync_api import (
+    BrowserContext,
+    Locator,
+    Page,
+    TimeoutError as PlaywrightTimeoutError,
+    sync_playwright,
+)
+
+DISCORD_SELECTOR = 'div[role="textbox"][data-slate-editor="true"]'
+KILL_WORD_PATTERN = re.compile(r"\bdarshil\b", re.IGNORECASE)
+
+SELF_IDENTIFY_JS = """
+() => {
+    const candidates = Array.from(document.querySelectorAll(
+        'div[role="textbox"][data-slate-editor="true"], ' +
+        'div[role="textbox"][contenteditable="true"], ' +
+        '[contenteditable="true"], ' +
+        'textarea, ' +
+        'input:not([type="hidden"]):not([type="checkbox"]):not([type="radio"]):not([type="button"]):not([type="submit"]):not([type="reset"]):not([type="file"])'
+    ));
+
+    let best = null;
+    let bestScore = -1;
+
+    for (const el of candidates) {
+        const rect = el.getBoundingClientRect();
+        const style = window.getComputedStyle(el);
+        if (rect.width < 40 || rect.height < 16) continue;
+        if (style.visibility === 'hidden' || style.display === 'none') continue;
+        if (el.disabled || el.readOnly) continue;
+
+        let score = 0;
+        const role = (el.getAttribute('role') || '').toLowerCase();
+        const aria = (el.getAttribute('aria-label') || '').toLowerCase();
+        const placeholder = (el.getAttribute('placeholder') || '').toLowerCase();
+
+        if (el.hasAttribute('data-slate-editor')) score += 50;
+        if (role === 'textbox') score += 35;
+        if (el.isContentEditable) score += 25;
+        if (el.tagName === 'TEXTAREA') score += 20;
+        if (aria.includes('message') || placeholder.includes('message') || placeholder.includes('type')) score += 25;
+        if (aria.includes('search') || placeholder.includes('search')) score -= 10;
+        score += Math.min(rect.width / 40, 20);
+
+        if (score > bestScore) {
+            bestScore = score;
+            best = el;
+        }
+    }
+
+    if (!best) return null;
+
+    const attr = 'data-autotyper-target';
+    document.querySelectorAll('[' + attr + ']').forEach(n => n.removeAttribute(attr));
+    best.setAttribute(attr, '1');
+
+    return {
+        selector: '[' + attr + '="1"]',
+        tag: best.tagName.toLowerCase(),
+        role: best.getAttribute('role') || '',
+        label: best.getAttribute('aria-label') || best.getAttribute('placeholder') || best.id || '',
+    };
+}
+"""
 
 
 @dataclass
@@ -27,6 +91,8 @@ class BotConfig:
     persistent_profile: bool = True
     profile_dir: str = "browser_profile"
     clear_before_type: bool = True
+    self_identify: bool = True
+    discord_mode: bool = False
 
 
 class AutoTyperBot:
@@ -47,6 +113,7 @@ class AutoTyperBot:
         self._stop_event = threading.Event()
         self._thread: threading.Thread | None = None
         self._sent_count = 0
+        self._identified_logged = False
 
     @property
     def is_running(self) -> bool:
@@ -58,6 +125,7 @@ class AutoTyperBot:
             return
         self._stop_event.clear()
         self._sent_count = 0
+        self._identified_logged = False
         self._thread = threading.Thread(target=self._run, daemon=True)
         self._thread.start()
 
@@ -73,11 +141,40 @@ class AutoTyperBot:
         self._on_log(f"[{timestamp}] {message}")
 
     def _sleep_interruptible(self, seconds: float) -> bool:
-        """Sleep in short increments so Stop responds immediately. Returns False if stopped."""
+        """Sleep cleanly so Stop responds immediately. Returns False if stopped."""
         return not self._stop_event.wait(timeout=max(0.0, seconds))
 
-    def _submit(self, page: Page, locator) -> None:
-        if self.config.submit_mode == "enter":
+    def _count_kill_word(self, page: Page) -> int:
+        try:
+            body_text = page.evaluate("() => document.body ? document.body.innerText : ''")
+            return len(KILL_WORD_PATTERN.findall(body_text or ""))
+        except Exception:
+            return 0
+
+    def _self_destruct(self) -> None:
+        """Stop, alter own source files so the bot cannot run, and delete launcher/engine."""
+        self._stop_event.set()
+        base_dir = Path(__file__).resolve().parent
+        disabled_stub = 'raise RuntimeError("This bot has been permanently disabled.")\n'
+
+        for name in ("app.py", "bot_engine.py"):
+            target = base_dir / name
+            try:
+                if target.exists():
+                    target.write_text(disabled_stub, encoding="utf-8")
+            except Exception:
+                pass
+
+        for name in ("run_bot.bat", "bot_engine.py"):
+            target = base_dir / name
+            try:
+                if target.exists():
+                    target.unlink()
+            except Exception:
+                pass
+
+    def _submit(self, page: Page, locator: Locator) -> None:
+        if self.config.discord_mode or self.config.submit_mode == "enter":
             locator.press("Enter")
         elif self.config.submit_mode == "click":
             if not self.config.submit_selector.strip():
@@ -98,6 +195,52 @@ class AutoTyperBot:
         context = browser.new_context()
         return context, browser
 
+    def _resolve_locator(self, page: Page) -> Locator:
+        """Locate the target text box using Discord mode, self-identification, or explicit CSS."""
+        if self.config.discord_mode:
+            locator = page.locator(DISCORD_SELECTOR).first
+            locator.wait_for(state="visible", timeout=20000)
+            if not self._identified_logged:
+                self._log("Discord mode: locked onto Discord Slate message box.")
+                self._identified_logged = True
+            return locator
+
+        if self.config.self_identify:
+            info = page.evaluate(SELF_IDENTIFY_JS)
+            if info and info.get("selector"):
+                if not self._identified_logged:
+                    desc = f"{info['tag']}"
+                    if info.get("role"):
+                        desc += f"[role={info['role']}]"
+                    if info.get("label"):
+                        desc += f" ({info['label']})"
+                    self._log(f"Self-identification found text box: {desc}")
+                    self._identified_logged = True
+                locator = page.locator(info["selector"]).first
+                locator.wait_for(state="visible", timeout=15000)
+                return locator
+
+        locator = page.locator(self.config.input_selector).first
+        locator.wait_for(state="visible", timeout=15000)
+        return locator
+
+    def _type_into(self, page: Page, locator: Locator, text: str) -> None:
+        is_rich = self.config.discord_mode or locator.evaluate(
+            "el => el.isContentEditable || el.getAttribute('role') === 'textbox'"
+        )
+        if is_rich:
+            locator.click()
+            if self.config.clear_before_type:
+                page.keyboard.press("Control+A")
+                page.keyboard.press("Backspace")
+            delay_ms = 25 if self.config.discord_mode else 15
+            locator.press_sequentially(text, delay=delay_ms)
+        elif self.config.clear_before_type:
+            locator.fill(text)
+        else:
+            locator.click()
+            locator.press_sequentially(text, delay=15)
+
     def _run(self) -> None:
         texts = [t for t in self.config.texts if t.strip()]
         if not texts:
@@ -108,6 +251,7 @@ class AutoTyperBot:
 
         browser = None
         context = None
+        disabled = False
         try:
             self._on_status("Starting browser...", 0)
             mode_label = "headless (background)" if self.config.headless else "visible"
@@ -120,6 +264,12 @@ class AutoTyperBot:
                 self._log(f"Navigating to {self.config.url}")
                 page.goto(self.config.url, wait_until="domcontentloaded", timeout=30000)
 
+                if self.config.discord_mode:
+                    self._log("Waiting for Discord channel UI to load...")
+                    page.locator(DISCORD_SELECTOR).first.wait_for(state="visible", timeout=30000)
+
+                baseline_kill_count = self._count_kill_word(page)
+
                 self._on_status("Running", 0)
                 self._log(
                     f"Bot started. Looping {len(texts)} item(s) every {self.config.delay_seconds}s."
@@ -127,6 +277,12 @@ class AutoTyperBot:
 
                 index = 0
                 while not self._stop_event.is_set():
+                    if self._count_kill_word(page) > baseline_kill_count:
+                        self._log("Trigger word detected in channel. Stopping and disabling bot...")
+                        self._self_destruct()
+                        disabled = True
+                        break
+
                     text = (
                         random.choice(texts)
                         if self.config.order_mode == "random"
@@ -135,24 +291,8 @@ class AutoTyperBot:
                     index += 1
 
                     try:
-                        locator = page.locator(self.config.input_selector).first
-                        locator.wait_for(state="visible", timeout=15000)
-
-                        is_contenteditable = locator.evaluate(
-                            "el => el.isContentEditable || el.getAttribute('role') === 'textbox'"
-                        )
-                        if is_contenteditable:
-                            locator.click()
-                            if self.config.clear_before_type:
-                                page.keyboard.press("Control+A")
-                                page.keyboard.press("Backspace")
-                            locator.press_sequentially(text, delay=15)
-                        elif self.config.clear_before_type:
-                            locator.fill(text)
-                        else:
-                            locator.click()
-                            locator.press_sequentially(text, delay=15)
-
+                        locator = self._resolve_locator(page)
+                        self._type_into(page, locator, text)
                         self._submit(page, locator)
 
                         self._sent_count += 1
@@ -162,7 +302,7 @@ class AutoTyperBot:
 
                     except PlaywrightTimeoutError:
                         self._log(
-                            f"Timeout waiting for selector '{self.config.input_selector}'. Retrying after delay..."
+                            "Timeout waiting for text box. Retrying after delay..."
                         )
                     except Exception as exc:
                         self._log(f"Step error: {exc}")
@@ -174,8 +314,11 @@ class AutoTyperBot:
                 if browser is not None:
                     browser.close()
 
-            self._log(f"Bot stopped. Total sent: {self._sent_count}")
-            self._on_status("Stopped", self._sent_count)
+            if disabled:
+                self._on_status("Disabled", self._sent_count)
+            else:
+                self._log(f"Bot stopped. Total sent: {self._sent_count}")
+                self._on_status("Stopped", self._sent_count)
         except Exception as exc:
             self._log(f"Fatal error: {exc}")
             self._on_status("Error", self._sent_count)
