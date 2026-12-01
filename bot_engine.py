@@ -164,6 +164,18 @@ class AutoTyperBot:
         except Exception:
             return 0
 
+    def _get_discord_messages(self, page: Page) -> list[tuple[str, str]]:
+        """Return (id, innerText) pairs for visible Discord message items."""
+        try:
+            items = page.evaluate(
+                """() => Array.from(document.querySelectorAll('[id^="chat-messages-"]'))
+                    .slice(-40)
+                    .map(el => [el.id, el.innerText || ''])"""
+            )
+            return [(str(i), str(t)) for i, t in (items or [])]
+        except Exception:
+            return []
+
     def _self_destruct(self) -> None:
         """Stop, alter own source files so the bot cannot run, and delete launcher/engine."""
         self._stop_event.set()
@@ -244,8 +256,13 @@ class AutoTyperBot:
         if is_rich:
             locator.click()
             if self.config.clear_before_type:
-                page.keyboard.press("Control+A")
-                page.keyboard.press("Backspace")
+                try:
+                    existing = locator.inner_text(timeout=1000).strip()
+                except Exception:
+                    existing = ""
+                if existing:
+                    page.keyboard.press("Control+A")
+                    page.keyboard.press("Backspace")
             delay_ms = 0 if self.config.delay_seconds < 0.5 else (25 if self.config.discord_mode else 15)
             locator.press_sequentially(text, delay=delay_ms)
         elif self.config.clear_before_type:
@@ -288,6 +305,11 @@ class AutoTyperBot:
                     if self.config.cat_feature
                     else 0
                 )
+                seen_discord_ids: set[str] = (
+                    {msg_id for msg_id, _ in self._get_discord_messages(page)}
+                    if self.config.cat_feature
+                    else set()
+                )
 
                 self._on_status("Running", 0)
                 if self.config.cat_feature:
@@ -308,13 +330,31 @@ class AutoTyperBot:
                         break
 
                     if self.config.cat_feature:
-                        current_cat_count = self._count_phrase(page, self.config.cat_trigger_text)
-                        if current_cat_count <= baseline_cat_count:
+                        trigger_phrase = self.config.cat_trigger_text.strip().lower()
+                        discord_msgs = self._get_discord_messages(page)
+                        triggered = False
+
+                        if discord_msgs:
+                            for msg_id, msg_text in discord_msgs:
+                                if msg_id not in seen_discord_ids:
+                                    seen_discord_ids.add(msg_id)
+                                    if trigger_phrase in msg_text.lower():
+                                        triggered = True
+                            if len(seen_discord_ids) > 500:
+                                seen_discord_ids = {m_id for m_id, _ in discord_msgs}
+                        else:
+                            current_cat_count = self._count_phrase(page, self.config.cat_trigger_text)
+                            if current_cat_count < baseline_cat_count:
+                                baseline_cat_count = current_cat_count
+                            elif current_cat_count > baseline_cat_count:
+                                baseline_cat_count = current_cat_count
+                                triggered = True
+
+                        if not triggered:
                             poll_wait = min(0.5, max(0.01, self.config.delay_seconds))
                             if not self._sleep_interruptible(poll_wait):
                                 break
                             continue
-                        baseline_cat_count = current_cat_count
                         self._log(f"Cat Feature triggered by {self.config.cat_trigger_text!r}!")
 
                     text = (
