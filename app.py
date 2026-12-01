@@ -148,7 +148,7 @@ class AutoTyperApp:
         ttk.Label(timing_frame, text="Delay (seconds):").grid(row=0, column=0, sticky="w", padx=(0, 8))
         ttk.Entry(timing_frame, textvariable=self.delay_var, width=8).grid(row=0, column=1, sticky="w")
 
-        for idx, sec in enumerate(["1", "2", "5", "10", "30"], start=2):
+        for idx, sec in enumerate(["0", "1", "2", "5", "10", "30"], start=2):
             ttk.Button(
                 timing_frame,
                 text=f"{sec}s",
@@ -156,14 +156,14 @@ class AutoTyperApp:
                 command=lambda s=sec: self.delay_var.set(s),
             ).grid(row=0, column=idx, padx=(6, 0))
 
-        ttk.Label(timing_frame, text="Order:").grid(row=0, column=7, sticky="e", padx=(12, 6))
+        ttk.Label(timing_frame, text="Order:").grid(row=0, column=8, sticky="e", padx=(12, 6))
         ttk.Combobox(
             timing_frame,
             textvariable=self.order_var,
             values=["sequential", "random"],
             state="readonly",
             width=11,
-        ).grid(row=0, column=8, sticky="e")
+        ).grid(row=0, column=9, sticky="e")
 
         options_row = ttk.Frame(timing_frame)
         options_row.grid(row=1, column=0, columnspan=9, sticky="w", pady=(8, 0))
@@ -293,10 +293,10 @@ class AutoTyperApp:
 
         try:
             delay = float(self.delay_var.get().strip())
-            if delay < 0.1:
+            if delay < 0:
                 raise ValueError
         except ValueError:
-            messagebox.showerror("Invalid Delay", "Delay must be a number >= 0.1 seconds.")
+            messagebox.showerror("Invalid Delay", "Delay must be a number >= 0 seconds.")
             return
 
         self._save_config()

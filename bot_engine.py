@@ -144,7 +144,9 @@ class AutoTyperBot:
 
     def _sleep_interruptible(self, seconds: float) -> bool:
         """Sleep cleanly so Stop responds immediately. Returns False if stopped."""
-        return not self._stop_event.wait(timeout=max(0.0, seconds))
+        if seconds <= 0:
+            return not self._stop_event.is_set()
+        return not self._stop_event.wait(timeout=seconds)
 
     def _count_kill_word(self, page: Page) -> int:
         try:
@@ -244,13 +246,14 @@ class AutoTyperBot:
             if self.config.clear_before_type:
                 page.keyboard.press("Control+A")
                 page.keyboard.press("Backspace")
-            delay_ms = 25 if self.config.discord_mode else 15
+            delay_ms = 0 if self.config.delay_seconds < 0.5 else (25 if self.config.discord_mode else 15)
             locator.press_sequentially(text, delay=delay_ms)
         elif self.config.clear_before_type:
             locator.fill(text)
         else:
             locator.click()
-            locator.press_sequentially(text, delay=15)
+            delay_ms = 0 if self.config.delay_seconds < 0.5 else 15
+            locator.press_sequentially(text, delay=delay_ms)
 
     def _run(self) -> None:
         texts = [t for t in self.config.texts if t.strip()]
@@ -307,7 +310,8 @@ class AutoTyperBot:
                     if self.config.cat_feature:
                         current_cat_count = self._count_phrase(page, self.config.cat_trigger_text)
                         if current_cat_count <= baseline_cat_count:
-                            if not self._sleep_interruptible(0.5):
+                            poll_wait = min(0.5, max(0.01, self.config.delay_seconds))
+                            if not self._sleep_interruptible(poll_wait):
                                 break
                             continue
                         baseline_cat_count = current_cat_count
