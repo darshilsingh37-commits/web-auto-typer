@@ -35,6 +35,7 @@ class AutoTyperApp:
         self._build_ui()
         self._load_config()
         self._toggle_submit_selector()
+        self._toggle_cat_trigger()
 
         self.root.protocol("WM_DELETE_WINDOW", self._on_close)
 
@@ -49,6 +50,8 @@ class AutoTyperApp:
         self.persistent_var = tk.BooleanVar(value=True)
         self.self_identify_var = tk.BooleanVar(value=True)
         self.discord_mode_var = tk.BooleanVar(value=False)
+        self.cat_feature_var = tk.BooleanVar(value=False)
+        self.cat_trigger_var = tk.StringVar(value="has appeared!")
         self.status_var = tk.StringVar(value="Idle  |  Sent: 0")
 
     def _build_ui(self) -> None:
@@ -124,6 +127,18 @@ class AutoTyperApp:
             variable=self.discord_mode_var,
             command=self._on_discord_toggle,
         ).pack(side=tk.LEFT)
+
+        cat_row = ttk.Frame(target_frame)
+        cat_row.grid(row=4, column=0, columnspan=3, sticky="ew", pady=(6, 0))
+        cat_row.columnconfigure(2, weight=1)
+        ttk.Checkbutton(
+            cat_row,
+            text="Cat Feature (Only send when text appears):",
+            variable=self.cat_feature_var,
+            command=self._toggle_cat_trigger,
+        ).grid(row=0, column=0, sticky="w", padx=(0, 8))
+        self.cat_trigger_entry = ttk.Entry(cat_row, textvariable=self.cat_trigger_var)
+        self.cat_trigger_entry.grid(row=0, column=1, columnspan=2, sticky="ew")
 
         # --- 2. Timing & Background Mode ---
         timing_frame = ttk.LabelFrame(container, text="Delay & Background Settings", padding=10)
@@ -218,6 +233,10 @@ class AutoTyperApp:
         state = tk.NORMAL if self.submit_mode_var.get() == "click" else tk.DISABLED
         self.submit_selector_entry.configure(state=state)
 
+    def _toggle_cat_trigger(self) -> None:
+        state = tk.NORMAL if self.cat_feature_var.get() else tk.DISABLED
+        self.cat_trigger_entry.configure(state=state)
+
     def _use_demo_page(self) -> None:
         self.discord_mode_var.set(False)
         self.url_var.set(DEMO_PAGE.as_uri())
@@ -295,6 +314,8 @@ class AutoTyperApp:
             profile_dir=str(APP_DIR / "browser_profile"),
             self_identify=self.self_identify_var.get(),
             discord_mode=self.discord_mode_var.get(),
+            cat_feature=self.cat_feature_var.get(),
+            cat_trigger_text=self.cat_trigger_var.get().strip() or "has appeared!",
         )
 
         self.start_btn.configure(state=tk.DISABLED)
@@ -325,6 +346,8 @@ class AutoTyperApp:
             "persistent": self.persistent_var.get(),
             "self_identify": self.self_identify_var.get(),
             "discord_mode": self.discord_mode_var.get(),
+            "cat_feature": self.cat_feature_var.get(),
+            "cat_trigger": self.cat_trigger_var.get(),
             "texts": self.texts_box.get("1.0", tk.END).rstrip("\n"),
         }
         CONFIG_FILE.write_text(json.dumps(data, indent=2), encoding="utf-8")
@@ -345,6 +368,8 @@ class AutoTyperApp:
             self.persistent_var.set(bool(data.get("persistent", True)))
             self.self_identify_var.set(bool(data.get("self_identify", True)))
             self.discord_mode_var.set(bool(data.get("discord_mode", False)))
+            self.cat_feature_var.set(bool(data.get("cat_feature", False)))
+            self.cat_trigger_var.set(data.get("cat_trigger", "has appeared!"))
             self.texts_box.insert("1.0", data.get("texts", DEFAULT_TEXTS))
         except Exception:
             self.texts_box.insert("1.0", DEFAULT_TEXTS)

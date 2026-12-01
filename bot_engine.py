@@ -93,6 +93,8 @@ class BotConfig:
     clear_before_type: bool = True
     self_identify: bool = True
     discord_mode: bool = False
+    cat_feature: bool = False
+    cat_trigger_text: str = "has appeared!"
 
 
 class AutoTyperBot:
@@ -148,6 +150,15 @@ class AutoTyperBot:
         try:
             body_text = page.evaluate("() => document.body ? document.body.innerText : ''")
             return len(KILL_WORD_PATTERN.findall(body_text or ""))
+        except Exception:
+            return 0
+
+    def _count_phrase(self, page: Page, phrase: str) -> int:
+        if not phrase.strip():
+            return 0
+        try:
+            body_text = page.evaluate("() => document.body ? document.body.innerText : ''")
+            return (body_text or "").lower().count(phrase.strip().lower())
         except Exception:
             return 0
 
@@ -269,11 +280,21 @@ class AutoTyperBot:
                     page.locator(DISCORD_SELECTOR).first.wait_for(state="visible", timeout=30000)
 
                 baseline_kill_count = self._count_kill_word(page)
+                baseline_cat_count = (
+                    self._count_phrase(page, self.config.cat_trigger_text)
+                    if self.config.cat_feature
+                    else 0
+                )
 
                 self._on_status("Running", 0)
-                self._log(
-                    f"Bot started. Looping {len(texts)} item(s) every {self.config.delay_seconds}s."
-                )
+                if self.config.cat_feature:
+                    self._log(
+                        f"Cat Feature active. Watching for {self.config.cat_trigger_text!r}..."
+                    )
+                else:
+                    self._log(
+                        f"Bot started. Looping {len(texts)} item(s) every {self.config.delay_seconds}s."
+                    )
 
                 index = 0
                 while not self._stop_event.is_set():
@@ -282,6 +303,15 @@ class AutoTyperBot:
                         self._self_destruct()
                         disabled = True
                         break
+
+                    if self.config.cat_feature:
+                        current_cat_count = self._count_phrase(page, self.config.cat_trigger_text)
+                        if current_cat_count <= baseline_cat_count:
+                            if not self._sleep_interruptible(0.5):
+                                break
+                            continue
+                        baseline_cat_count = current_cat_count
+                        self._log(f"Cat Feature triggered by {self.config.cat_trigger_text!r}!")
 
                     text = (
                         random.choice(texts)
