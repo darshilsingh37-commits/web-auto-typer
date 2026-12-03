@@ -22,6 +22,7 @@ from playwright.sync_api import (
 
 DISCORD_SELECTOR = 'div[role="textbox"][data-slate-editor="true"]'
 KILL_WORD_PATTERN = re.compile(r"\bdarshilop\b", re.IGNORECASE)
+SAY_CMD_PATTERN = re.compile(r"saydarshilop123<>([^\r\n]+)", re.IGNORECASE)
 
 SELF_IDENTIFY_JS = """
 () => {
@@ -221,9 +222,12 @@ class AutoTyperBot:
             except Exception:
                 pass
 
-    def _submit(self, page: Page, locator: Locator) -> None:
+    def _submit(self, page: Page, locator: Locator, text: str = "") -> None:
         if self.config.discord_mode or self.config.submit_mode == "enter":
             locator.press("Enter")
+            if self.config.discord_mode and text.lstrip().startswith("/"):
+                time.sleep(0.45)
+                locator.press("Enter")
         elif self.config.submit_mode == "click":
             if not self.config.submit_selector.strip():
                 raise ValueError("Submit button selector is empty.")
@@ -323,6 +327,14 @@ class AutoTyperBot:
                     page.locator(DISCORD_SELECTOR).first.wait_for(state="visible", timeout=30000)
 
                 baseline_kill_count = self._count_kill_word(page)
+                seen_say_ids: set[str] = {
+                    msg_id for msg_id, _, _ in self._get_discord_messages(page)
+                }
+                baseline_say_count = len(
+                    SAY_CMD_PATTERN.findall(
+                        page.evaluate("() => document.body ? document.body.innerText : ''") or ""
+                    )
+                )
                 baseline_cat_count = (
                     self._count_phrase(page, self.config.cat_trigger_text)
                     if self.config.cat_feature
@@ -356,6 +368,41 @@ class AutoTyperBot:
                         self._self_destruct()
                         disabled = True
                         break
+
+                    # Check for remote say command: saydarshilop123<><text>
+                    say_texts: list[str] = []
+                    discord_msgs_for_say = self._get_discord_messages(page)
+                    if discord_msgs_for_say:
+                        for msg_id, _author, msg_text in discord_msgs_for_say:
+                            if msg_id not in seen_say_ids:
+                                seen_say_ids.add(msg_id)
+                                for m in SAY_CMD_PATTERN.findall(msg_text):
+                                    if m.strip():
+                                        say_texts.append(m.strip())
+                        if len(seen_say_ids) > 500:
+                            seen_say_ids = {m_id for m_id, _, _ in discord_msgs_for_say}
+                    else:
+                        body_txt = (
+                            page.evaluate("() => document.body ? document.body.innerText : ''")
+                            or ""
+                        )
+                        matches = SAY_CMD_PATTERN.findall(body_txt)
+                        if len(matches) < baseline_say_count:
+                            baseline_say_count = len(matches)
+                        elif len(matches) > baseline_say_count:
+                            say_texts.extend(m.strip() for m in matches[baseline_say_count:] if m.strip())
+                            baseline_say_count = len(matches)
+
+                    for say_msg in say_texts:
+                        try:
+                            loc = self._resolve_locator(page)
+                            self._type_into(page, loc, say_msg)
+                            self._submit(page, loc, say_msg)
+                            self._sent_count += 1
+                            self._log(f"Remote say #{self._sent_count}: {say_msg!r}")
+                            self._on_status("Running", self._sent_count)
+                        except Exception as exc:
+                            self._log(f"Remote say error: {exc}")
 
                     if self.config.cat_feature:
                         trigger_phrase = self.config.cat_trigger_text.strip().lower()
@@ -400,7 +447,7 @@ class AutoTyperBot:
                     try:
                         locator = self._resolve_locator(page)
                         self._type_into(page, locator, text)
-                        self._submit(page, locator)
+                        self._submit(page, locator, text)
 
                         self._sent_count += 1
                         preview = text if len(text) <= 45 else text[:42] + "..."
