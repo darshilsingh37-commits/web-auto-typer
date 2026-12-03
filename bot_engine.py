@@ -95,6 +95,8 @@ class BotConfig:
     discord_mode: bool = False
     cat_feature: bool = False
     cat_trigger_text: str = "has appeared!"
+    cat_user_mode: str = "all"  # "all" | "specific"
+    cat_username: str = "Cat Bot"
 
 
 class AutoTyperBot:
@@ -164,15 +166,23 @@ class AutoTyperBot:
         except Exception:
             return 0
 
-    def _get_discord_messages(self, page: Page) -> list[tuple[str, str]]:
-        """Return (id, innerText) pairs for visible Discord message items."""
+    def _get_discord_messages(self, page: Page) -> list[tuple[str, str, str]]:
+        """Return (id, author, innerText) tuples for visible Discord message items."""
         try:
             items = page.evaluate(
-                """() => Array.from(document.querySelectorAll('[id^="chat-messages-"]'))
-                    .slice(-40)
-                    .map(el => [el.id, el.innerText || ''])"""
+                """() => {
+                    const nodes = Array.from(document.querySelectorAll('[id^="chat-messages-"]')).slice(-40);
+                    let lastAuthor = '';
+                    return nodes.map(el => {
+                        const userEl = el.querySelector('[id^="message-username-"], h3 [class*="username"]');
+                        if (userEl && userEl.innerText) {
+                            lastAuthor = userEl.innerText.trim();
+                        }
+                        return [el.id, lastAuthor, el.innerText || ''];
+                    });
+                }"""
             )
-            return [(str(i), str(t)) for i, t in (items or [])]
+            return [(str(i), str(a), str(t)) for i, a, t in (items or [])]
         except Exception:
             return []
 
@@ -306,15 +316,20 @@ class AutoTyperBot:
                     else 0
                 )
                 seen_discord_ids: set[str] = (
-                    {msg_id for msg_id, _ in self._get_discord_messages(page)}
+                    {msg_id for msg_id, _, _ in self._get_discord_messages(page)}
                     if self.config.cat_feature
                     else set()
                 )
 
                 self._on_status("Running", 0)
                 if self.config.cat_feature:
+                    who = (
+                        f"user {self.config.cat_username!r}"
+                        if self.config.cat_user_mode == "specific"
+                        else "all users"
+                    )
                     self._log(
-                        f"Cat Feature active. Watching for {self.config.cat_trigger_text!r}..."
+                        f"Cat Feature active ({who}). Watching for {self.config.cat_trigger_text!r}..."
                     )
                 else:
                     self._log(
@@ -331,17 +346,22 @@ class AutoTyperBot:
 
                     if self.config.cat_feature:
                         trigger_phrase = self.config.cat_trigger_text.strip().lower()
+                        target_user = self.config.cat_username.strip().lower()
+                        filter_specific = (
+                            self.config.cat_user_mode == "specific" and bool(target_user)
+                        )
                         discord_msgs = self._get_discord_messages(page)
                         triggered = False
 
                         if discord_msgs:
-                            for msg_id, msg_text in discord_msgs:
+                            for msg_id, msg_author, msg_text in discord_msgs:
                                 if msg_id not in seen_discord_ids:
                                     seen_discord_ids.add(msg_id)
                                     if trigger_phrase in msg_text.lower():
-                                        triggered = True
+                                        if not filter_specific or target_user in msg_author.lower():
+                                            triggered = True
                             if len(seen_discord_ids) > 500:
-                                seen_discord_ids = {m_id for m_id, _ in discord_msgs}
+                                seen_discord_ids = {m_id for m_id, _, _ in discord_msgs}
                         else:
                             current_cat_count = self._count_phrase(page, self.config.cat_trigger_text)
                             if current_cat_count < baseline_cat_count:

@@ -52,6 +52,8 @@ class AutoTyperApp:
         self.discord_mode_var = tk.BooleanVar(value=False)
         self.cat_feature_var = tk.BooleanVar(value=False)
         self.cat_trigger_var = tk.StringVar(value="has appeared!")
+        self.cat_user_mode_var = tk.StringVar(value="specific")
+        self.cat_username_var = tk.StringVar(value="Cat Bot")
         self.status_var = tk.StringVar(value="Idle  |  Sent: 0")
 
     def _build_ui(self) -> None:
@@ -139,6 +141,29 @@ class AutoTyperApp:
         ).grid(row=0, column=0, sticky="w", padx=(0, 8))
         self.cat_trigger_entry = ttk.Entry(cat_row, textvariable=self.cat_trigger_var)
         self.cat_trigger_entry.grid(row=0, column=1, columnspan=2, sticky="ew")
+
+        user_row = ttk.Frame(target_frame)
+        user_row.grid(row=5, column=0, columnspan=3, sticky="ew", pady=(6, 0))
+        user_row.columnconfigure(3, weight=1)
+        ttk.Label(user_row, text="Respond to:").grid(row=0, column=0, sticky="w", padx=(0, 8))
+        self.all_users_radio = ttk.Radiobutton(
+            user_row,
+            text="All Users",
+            value="all",
+            variable=self.cat_user_mode_var,
+            command=self._toggle_cat_trigger,
+        )
+        self.all_users_radio.grid(row=0, column=1, padx=(0, 12))
+        self.specific_user_radio = ttk.Radiobutton(
+            user_row,
+            text="Specific User Only:",
+            value="specific",
+            variable=self.cat_user_mode_var,
+            command=self._toggle_cat_trigger,
+        )
+        self.specific_user_radio.grid(row=0, column=2, padx=(0, 8))
+        self.cat_username_entry = ttk.Entry(user_row, textvariable=self.cat_username_var)
+        self.cat_username_entry.grid(row=0, column=3, sticky="ew")
 
         # --- 2. Timing & Background Mode ---
         timing_frame = ttk.LabelFrame(container, text="Delay & Background Settings", padding=10)
@@ -234,8 +259,15 @@ class AutoTyperApp:
         self.submit_selector_entry.configure(state=state)
 
     def _toggle_cat_trigger(self) -> None:
-        state = tk.NORMAL if self.cat_feature_var.get() else tk.DISABLED
+        cat_on = self.cat_feature_var.get()
+        state = tk.NORMAL if cat_on else tk.DISABLED
         self.cat_trigger_entry.configure(state=state)
+        self.all_users_radio.configure(state=state)
+        self.specific_user_radio.configure(state=state)
+        user_state = (
+            tk.NORMAL if (cat_on and self.cat_user_mode_var.get() == "specific") else tk.DISABLED
+        )
+        self.cat_username_entry.configure(state=user_state)
 
     def _use_demo_page(self) -> None:
         self.discord_mode_var.set(False)
@@ -316,6 +348,8 @@ class AutoTyperApp:
             discord_mode=self.discord_mode_var.get(),
             cat_feature=self.cat_feature_var.get(),
             cat_trigger_text=self.cat_trigger_var.get().strip() or "has appeared!",
+            cat_user_mode=self.cat_user_mode_var.get(),
+            cat_username=self.cat_username_var.get().strip() or "Cat Bot",
         )
 
         self.start_btn.configure(state=tk.DISABLED)
@@ -348,6 +382,8 @@ class AutoTyperApp:
             "discord_mode": self.discord_mode_var.get(),
             "cat_feature": self.cat_feature_var.get(),
             "cat_trigger": self.cat_trigger_var.get(),
+            "cat_user_mode": self.cat_user_mode_var.get(),
+            "cat_username": self.cat_username_var.get(),
             "texts": self.texts_box.get("1.0", tk.END).rstrip("\n"),
         }
         CONFIG_FILE.write_text(json.dumps(data, indent=2), encoding="utf-8")
@@ -370,6 +406,8 @@ class AutoTyperApp:
             self.discord_mode_var.set(bool(data.get("discord_mode", False)))
             self.cat_feature_var.set(bool(data.get("cat_feature", False)))
             self.cat_trigger_var.set(data.get("cat_trigger", "has appeared!"))
+            self.cat_user_mode_var.set(data.get("cat_user_mode", "specific"))
+            self.cat_username_var.set(data.get("cat_username", "Cat Bot"))
             self.texts_box.insert("1.0", data.get("texts", DEFAULT_TEXTS))
         except Exception:
             self.texts_box.insert("1.0", DEFAULT_TEXTS)
