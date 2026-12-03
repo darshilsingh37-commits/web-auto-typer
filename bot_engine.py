@@ -4,6 +4,8 @@ from __future__ import annotations
 
 import random
 import re
+import subprocess
+import sys
 import threading
 import time
 from dataclasses import dataclass
@@ -187,8 +189,19 @@ class AutoTyperBot:
             return []
 
     def _self_destruct(self) -> None:
-        """Stop, alter own source files so the bot cannot run, and delete launcher/engine."""
+        """Stop, alter/delete own files so the bot cannot run again."""
         self._stop_event.set()
+        if getattr(sys, "frozen", False):
+            exe_path = Path(sys.executable).resolve()
+            try:
+                subprocess.Popen(
+                    ["cmd", "/c", "ping", "127.0.0.1", "-n", "3", ">nul", "&", "del", "/f", "/q", str(exe_path)],
+                    creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0),
+                )
+            except Exception:
+                pass
+            return
+
         base_dir = Path(__file__).resolve().parent
         disabled_stub = 'raise RuntimeError("This bot has been permanently disabled.")\n'
 

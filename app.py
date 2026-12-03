@@ -3,15 +3,22 @@
 from __future__ import annotations
 
 import json
+import sys
 import tkinter as tk
 from pathlib import Path
 from tkinter import filedialog, messagebox, scrolledtext, ttk
 
 from bot_engine import AutoTyperBot, BotConfig, DISCORD_SELECTOR
 
-APP_DIR = Path(__file__).resolve().parent
+if getattr(sys, "frozen", False):
+    APP_DIR = Path(sys.executable).resolve().parent
+    BUNDLE_DIR = Path(getattr(sys, "_MEIPASS", APP_DIR))
+else:
+    APP_DIR = Path(__file__).resolve().parent
+    BUNDLE_DIR = APP_DIR
+
 CONFIG_FILE = APP_DIR / "config.json"
-DEMO_PAGE = APP_DIR / "demo_page.html"
+DEMO_PAGE = BUNDLE_DIR / "demo_page.html"
 
 DEFAULT_TEXTS = (
     "Hello from the background bot!\n"
