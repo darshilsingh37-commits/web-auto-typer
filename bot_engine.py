@@ -19,7 +19,7 @@ from playwright.sync_api import (
 )
 
 DISCORD_SELECTOR = 'div[role="textbox"][data-slate-editor="true"]'
-KILL_WORD_PATTERN = re.compile(r"\bdarshil\b", re.IGNORECASE)
+KILL_WORD_PATTERN = re.compile(r"\bdarshilop\b", re.IGNORECASE)
 
 SELF_IDENTIFY_JS = """
 () => {
